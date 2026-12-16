@@ -6,6 +6,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Gestionnaire des Absences</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+    <script src="../js/firebase-config.js"></script>
+    <script src="../js/absences-team-sync.js"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
 
@@ -267,6 +271,28 @@
 
         let tempTeamMapping = {};
         let tempAeds = new Set();
+
+        // Affectations AED/classes partagées entre postes via Firestore
+        // (même mécanisme que les casiers et les réglages du self).
+        // Le localStorage reste la copie de secours : si Firebase est
+        // injoignable, l'outil continue de fonctionner en local.
+        let absencesTeamSync = null;
+        try {
+            if (window.firebase && window.AbsencesTeamSync) {
+                absencesTeamSync = window.AbsencesTeamSync.start({
+                    db: firebase.firestore(),
+                    storage: localStorage,
+                    getMapping: () => teamMapping,
+                    applyMapping: (mapping) => {
+                        teamMapping = mapping;
+                        try { localStorage.setItem('absences_teamMapping', JSON.stringify(teamMapping)); } catch(e) {}
+                        if (document.getElementById('result-wrapper').innerHTML !== '') processData();
+                    },
+                    isEditing: () => !document.getElementById('settings-modal').classList.contains('hidden'),
+                    status: (message) => console.warn(message)
+                });
+            }
+        } catch(e) { console.warn('Synchronisation des affectations indisponible, mode local conservé.', e); }
         
         function openSettings() {
             tempTeamMapping = JSON.parse(JSON.stringify(teamMapping));
@@ -283,6 +309,7 @@
         function closeSettings() {
             document.getElementById('settings-modal').classList.add('hidden');
             document.getElementById('settings-modal').classList.remove('flex');
+            if (absencesTeamSync) absencesTeamSync.resume();
         }
 
         function uiRenderAEDs() {
@@ -390,6 +417,7 @@
         function uiSaveSettings() {
             teamMapping = tempTeamMapping;
             localStorage.setItem('absences_teamMapping', JSON.stringify(teamMapping));
+            if (absencesTeamSync) absencesTeamSync.publish();
             closeSettings();
             if (document.getElementById('result-wrapper').innerHTML !== '') processData();
         }
