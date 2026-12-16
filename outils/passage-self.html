@@ -378,6 +378,51 @@
         </div>
     </div>
 
+    <!-- Modale d'édition rapide d'une classe (clic droit sur une classe du planning) -->
+    <div id="classEditModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-[110] hidden flex-col items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div class="p-5 border-b border-slate-800 bg-slate-800/50 flex justify-between items-center">
+                <h2 class="text-lg font-black text-amber-500 uppercase tracking-widest"><i class="ph ph-clock mr-2"></i><span id="classEditTitle">Classe</span></h2>
+                <button onclick="closeClassEditModal()" class="text-slate-400 hover:text-white transition-colors bg-slate-800 p-1.5 rounded-lg border border-slate-700"><i class="ph ph-x text-xl"></i></button>
+            </div>
+            <div class="p-5 flex flex-col gap-4">
+                <p class="text-sm text-slate-400">Horaires du <strong id="classEditDay" class="text-slate-200"></strong>. La modification est enregistrée dans les paramètres du self et partagée avec les autres postes.</p>
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="flex flex-col gap-2">
+                        <div class="text-xs font-bold uppercase tracking-wider text-cyan-400">Semaine A</div>
+                        <label class="text-xs text-slate-400">Fin des cours
+                            <select id="classEditFinA" class="mt-1 bg-slate-900/80 border border-slate-700 text-slate-200 text-sm rounded-lg w-full p-2 outline-none focus:border-cyan-500">
+                                <option value="">Fin...</option><option value="11h00">11h00</option><option value="11h30">11h30</option><option value="12h00">12h00</option>
+                            </select></label>
+                        <label class="text-xs text-slate-400">Reprise
+                            <select id="classEditRepA" class="mt-1 bg-slate-900/80 border border-slate-700 text-slate-200 text-sm rounded-lg w-full p-2 outline-none focus:border-cyan-500">
+                                <option value="">Reprise...</option><option value="13h00">13h00</option><option value="13h30">13h30</option><option value="14h00">14h00</option><option value="14h30">14h30</option><option value="15h00">15h00</option>
+                            </select></label>
+                    </div>
+                    <div class="flex flex-col gap-2">
+                        <div class="text-xs font-bold uppercase tracking-wider text-slate-300">Semaine B</div>
+                        <label class="text-xs text-slate-400">Fin des cours
+                            <select id="classEditFinB" class="mt-1 bg-slate-900/80 border border-slate-700 text-slate-200 text-sm rounded-lg w-full p-2 outline-none focus:border-cyan-500">
+                                <option value="">Fin...</option><option value="11h00">11h00</option><option value="11h30">11h30</option><option value="12h00">12h00</option>
+                            </select></label>
+                        <label class="text-xs text-slate-400">Reprise
+                            <select id="classEditRepB" class="mt-1 bg-slate-900/80 border border-slate-700 text-slate-200 text-sm rounded-lg w-full p-2 outline-none focus:border-cyan-500">
+                                <option value="">Reprise...</option><option value="13h00">13h00</option><option value="13h30">13h30</option><option value="14h00">14h00</option><option value="14h30">14h30</option><option value="15h00">15h00</option>
+                            </select></label>
+                    </div>
+                </div>
+                <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
+                    <input type="checkbox" id="classEditBothWeeks" class="accent-cyan-500" onchange="syncClassEditWeeks(this.checked)">
+                    Même horaire en semaine A et B
+                </label>
+            </div>
+            <div class="p-4 border-t border-slate-800 bg-slate-800/30 flex justify-end gap-3">
+                <button onclick="closeClassEditModal()" class="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg transition-colors border border-slate-600 font-medium">Annuler</button>
+                <button onclick="saveClassEdit()" class="px-6 py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-lg transition-colors flex items-center gap-2"><i class="ph ph-floppy-disk text-lg"></i> Enregistrer</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         // Données d'exemple initiales
         let planningData = [
@@ -687,6 +732,12 @@
                     tag.style.cursor = 'grab';
                     tag.dataset.classIndex = originalIndex;
                     
+                    tag.title = 'Clic droit : modifier les horaires de cette classe';
+                    tag.addEventListener('contextmenu', (e) => {
+                        e.preventDefault();
+                        openClassEditModal(className);
+                    });
+
                     tag.addEventListener('dragstart', (e) => {
                         dragSourceSlotId = slot.id;
                         dragSourceIndex = originalIndex;
@@ -742,6 +793,11 @@
                     btn.innerText = cls.name;
                     btn.disabled = isAddedAnywhere; // Désactive le clic si déjà présent ailleurs
                     
+                    btn.title = 'Clic droit : modifier les horaires de cette classe';
+                    btn.addEventListener('contextmenu', (e) => {
+                        e.preventDefault();
+                        openClassEditModal(cls.name);
+                    });
                     if(!isAddedAnywhere) {
                         btn.onclick = () => addClass(slot.id, cls.name);
                     }
@@ -823,6 +879,60 @@
             }
         }
         
+        // --- ÉDITION RAPIDE D'UNE CLASSE (clic droit) ---
+        // Permet de corriger fin/reprise du jour affiché sans ouvrir le grand
+        // tableau des paramètres. Écrit dans scheduleSettings, donc la
+        // modification se retrouve dans les paramètres et part via la synchro.
+        let classEditName = null;
+
+        function openClassEditModal(className) {
+            const day = document.getElementById('daySelector').value;
+            const settings = scheduleSettings[className]?.[day] || {};
+            classEditName = className;
+            document.getElementById('classEditTitle').textContent = className;
+            document.getElementById('classEditDay').textContent = day.toLowerCase();
+            document.getElementById('classEditFinA').value = settings.A?.fin || '';
+            document.getElementById('classEditRepA').value = settings.A?.reprise || '';
+            document.getElementById('classEditFinB').value = settings.B?.fin || '';
+            document.getElementById('classEditRepB').value = settings.B?.reprise || '';
+            document.getElementById('classEditBothWeeks').checked =
+                (settings.A?.fin || '') === (settings.B?.fin || '') &&
+                (settings.A?.reprise || '') === (settings.B?.reprise || '');
+            const modal = document.getElementById('classEditModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeClassEditModal() {
+            const modal = document.getElementById('classEditModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            classEditName = null;
+            if (settingsSync) settingsSync.resume();
+        }
+
+        function syncClassEditWeeks(same) {
+            if (!same) return;
+            document.getElementById('classEditFinB').value = document.getElementById('classEditFinA').value;
+            document.getElementById('classEditRepB').value = document.getElementById('classEditRepA').value;
+        }
+
+        function saveClassEdit() {
+            if (!classEditName) return;
+            const day = document.getElementById('daySelector').value;
+            if (document.getElementById('classEditBothWeeks').checked) syncClassEditWeeks(true);
+            if (!scheduleSettings[classEditName]) scheduleSettings[classEditName] = {};
+            scheduleSettings[classEditName][day] = {
+                A: { fin: document.getElementById('classEditFinA').value, reprise: document.getElementById('classEditRepA').value },
+                B: { fin: document.getElementById('classEditFinB').value, reprise: document.getElementById('classEditRepB').value }
+            };
+            localStorage.setItem('viescoHub_selfSettings', JSON.stringify(scheduleSettings));
+            clearManualPlanning();
+            shareSelfSettings();
+            closeClassEditModal();
+            autoGenerate();
+        }
+
         // --- LOGIQUE DE PARAMÉTRAGE ---
         function openSettingsModal() {
             renderSettingsTable();
@@ -1224,7 +1334,7 @@
             settingsSync = SelfSettingsSync.start({
                 db: firebase.firestore(), storage: localStorage,
                 getConfig: () => ({ classes: allClasses, settings: scheduleSettings, weekly: weeklySchedule }),
-                isEditing: () => !document.getElementById('settingsModal').classList.contains('hidden'),
+                isEditing: () => !document.getElementById('settingsModal').classList.contains('hidden') || !document.getElementById('classEditModal').classList.contains('hidden'),
                 status: message => { syncText.textContent = message; },
                 applyConfig: config => {
                     const changed = JSON.stringify(config) !== JSON.stringify({ classes: allClasses, settings: scheduleSettings, weekly: weeklySchedule });
